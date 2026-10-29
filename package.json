@@ -1,0 +1,14 @@
+{
+  "name": "cloudvault",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloud-native document workspace with a serverless AWS deployment target.",
+  "scripts": {
+    "setup": "npm --prefix api ci && npm --prefix web ci",
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "npm --prefix api run typecheck && npm --prefix web run typecheck",
+    "test": "npm --prefix api run test",
+    "build": "npm --prefix api run build && npm --prefix web run build",
+    "package:lambda": "npm run build && node scripts/prepare-lambda.mjs"
+  }
+}
