@@ -256,6 +256,7 @@ export default function Home() {
               "Your session expired. Sign out and sign in again.",
             );
           }
+          if (refreshed.refreshToken) localStorage.setItem("cloudvault-refresh", refreshed.refreshToken);
           localStorage.setItem("cloudvault-token", refreshed.token);
           activeToken.current = refreshed.token;
           setToken(refreshed.token);
@@ -989,7 +990,7 @@ export default function Home() {
           </div>
           <div className="header-right">
             <span className="dev-badge">
-              <i /> {mockMode ? "Mock review environment" : "AWS workspace"}
+              <i /> {mockMode ? "Mock review environment" : "Private workspace"}
             </span>
             <div className="notification-container">
               <button
@@ -1221,7 +1222,7 @@ export default function Home() {
                 <ShieldCheck size={16} />
                 <span>
                   {mockMode
-                    ? "Your files stay in this local workspace. AWS services will be connected after review."
+                    ? "Your files stay in this local workspace."
                     : "Private document access is authorized by the CloudVault API."}
                 </span>
               </div>
@@ -1551,7 +1552,7 @@ export default function Home() {
               documents, together.
             </span>
             <span>
-              {mockMode ? "Mock review environment" : "AWS workspace"} · v0.2
+              {mockMode ? "Mock review environment" : "Private workspace"} · v0.2
             </span>
           </footer>
         </main>

@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import type { State, Person, FileRecord, Version } from "./models.js";
 import { publicUser } from "./models.js";
-import type { CloudServices } from "./cloud.js";
+import type { SupabaseServices } from "./supabase.js";
+import { CloudServices } from "./cloud.js";
 import { previewMime } from "./preview.js";
 const id = () => randomUUID(),
   now = () => new Date().toISOString(),
@@ -41,7 +42,7 @@ type Context = {
   owned: (id: string, user: Person, deleted?: boolean) => FileRecord;
   event: (userId: string, action: string, fileName?: string) => void;
   root: string;
-  cloud?: CloudServices;
+  cloud?: CloudServices | SupabaseServices;
   session: (person: Person) => string;
   revokeSessions: (userId: string) => void;
   visible: (f: FileRecord) => unknown;
@@ -293,12 +294,15 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
     await c.save();
     return { ok: true };
   });
-  app.get("/api/v1/notifications", async (req) => ({
+  app.get("/api/v1/notifications", async (req) => {
+    const actor=c.user(req);
+    return {
     notifications: c
       .state()
-      .notifications.filter((n) => n.userId === c.user(req).id)
+      .notifications.filter((n) => n.userId === actor.id)
       .slice(0, 100),
-  }));
+    };
+  });
   app.patch<{ Params: { id: string } }>(
     "/api/v1/notifications/:id",
     async (req) => {
@@ -527,7 +531,7 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
           fail(403, "The owner granted preview access only.");
         c.event(p.id, "Requested shared " + mode, file.name);
         await c.save();
-        if (c.cloud && mode === "download")
+        if (c.cloud instanceof CloudServices && mode === "download")
           return {
             url: await c.cloud.documentUrl(
               file.versions.find((v) => v.id === file.currentVersionId)!,
@@ -608,14 +612,14 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
         )
         .slice(0, 100),
       controls: {
-        identity: c.cloud ? "Cognito" : "Mock credentials",
+        identity: c.cloud ? (c.cloud instanceof CloudServices?"Cognito":"Supabase Auth") : "Mock credentials",
         encryption: c.cloud
-          ? "S3 SSE-KMS"
+          ? (c.cloud instanceof CloudServices?"S3 SSE-KMS":"Supabase managed storage")
           : "Local development files are not encrypted",
         database: process.env.DATABASE_URL ? "PostgreSQL" : "Local snapshots",
         directPublicFileRoutes: false,
         bucketPolicy: c.cloud
-          ? "Verify bucket policy and Block Public Access in AWS"
+          ? "Private document bucket"
           : "Not applicable in local mode",
       },
     };
@@ -624,7 +628,7 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
     admin(req);
     return {
       checkedAt: now(),
-      mode: c.cloud ? "aws" : "development",
+      mode: c.cloud ? (c.cloud instanceof CloudServices?"aws":"supabase") : "development",
       services: [
         {
           name: "API",
@@ -642,14 +646,14 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
           name: "Document storage",
           status: c.cloud ? "configured" : "local",
           detail: c.cloud
-            ? "S3 configuration present; validate deployed access separately"
+            ? "Private object storage configured"
             : "Local filesystem",
         },
         {
-          name: "AWS monitoring",
+          name: "Service monitoring",
           status: "external",
           detail:
-            "Validate CloudWatch and CloudTrail through the AWS setup checklist",
+            "Review provider logs and metrics",
         },
       ],
     };
@@ -660,7 +664,7 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
       .uploads.filter((u) => !u.completedId && u.expires < Date.now());
     for (const u of expired) {
       if (u.version) await c.removeVersion(u.version);
-      else if (c.cloud && u.cloudKey) await c.cloud.discardUpload(u.cloudKey);
+      else if (c.cloud instanceof CloudServices && u.cloudKey) await c.cloud.discardUpload(u.cloudKey);
     }
     c.state().uploads = c.state().uploads.filter((u) => u.expires > Date.now());
     c.state().access = c.state().access.filter((a) => a.expires > Date.now());
@@ -688,9 +692,9 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
     admin(req);
     return {
       backups: c.state().backups,
-      mode: c.cloud ? "aws" : "local",
+      mode: c.cloud ? (c.cloud instanceof CloudServices?"aws":"supabase") : "local",
       instructions: c.cloud
-        ? "AWS recovery is performed through RDS/AWS Backup, not through a filesystem snapshot."
+        ? "Back up metadata and document objects separately."
         : "Local snapshots contain metadata and file versions. Restoration replaces the workspace.",
     };
   });
@@ -699,7 +703,7 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
     if (c.cloud)
       fail(
         409,
-        "Use the documented AWS Backup/RDS recovery workflow in AWS mode.",
+        "Use provider recovery tools.",
       );
     await mkdir(join(c.root, "backups"), { recursive: true });
     const backup = {
@@ -756,7 +760,7 @@ export function registerFeatures(app: FastifyInstance, c: Context) {
     async (req) => {
       const p = admin(req);
       z.object({ confirmation: z.literal("RESTORE") }).parse(req.body);
-      if (c.cloud) fail(409, "Use the documented AWS recovery workflow.");
+      if (c.cloud) fail(409, "Use provider recovery tools.");
       const b = c.state().backups.find((b) => b.id === req.params.id);
       if (!b) fail(404, "Backup not found.");
       const entries = unzipSync(

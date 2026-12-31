@@ -123,8 +123,7 @@ export function SettingsPanel({
               onChange={(e) => setPassword(e.target.value)}
             />
             <p>
-              Use at least 8 characters. AWS mode additionally follows your
-              Cognito password policy.
+              Use at least 8 characters. Your Supabase password policy also applies.
             </p>
             <button className="primary" disabled={busy}>
               Change password

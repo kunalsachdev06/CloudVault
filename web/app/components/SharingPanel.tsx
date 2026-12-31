@@ -51,7 +51,7 @@ export function SharingPanel({
           id="recipient-email"
           type="email"
           required
-          placeholder="alex@local.test"
+          placeholder="recipient@example.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />

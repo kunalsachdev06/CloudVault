@@ -11,7 +11,7 @@ import type { PoolClient } from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import { zipSync, strToU8 } from "fflate";
 import { renderViewer } from "../src/viewer.js";
-import { requestHeaders } from "../../frontend/app/request-headers.js";
+import { requestHeaders } from "../../web/app/request-headers.js";
 import { previewMime, mediaMime } from "../src/preview.js";
 
 async function fixture() {

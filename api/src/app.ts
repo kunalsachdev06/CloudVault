@@ -1,3 +1,4 @@
+import { SupabaseServices } from "./supabase.js";
 import Fastify, { type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { z, ZodError } from "zod";
@@ -61,27 +62,32 @@ export async function createApp(
 ) {
   const mode = options.mode ?? process.env.APP_MODE ?? "development";
   if (
-    !["development", "aws"].includes(mode) ||
-    (process.env.NODE_ENV === "production" && mode !== "aws")
+    !["development", "aws", "supabase"].includes(mode) ||
+    (process.env.NODE_ENV === "production" && mode === "development")
   )
     throw new Error(
-      "Local identity and storage adapters are development-only. Use APP_MODE=aws with the required configuration.",
+      "Local identity and storage adapters are development-only. Use APP_MODE=supabase or aws with the required configuration.",
     );
-  const cloud = mode === "aws" ? new CloudServices() : undefined;
+  const cloud = mode === "supabase" ? new SupabaseServices() : mode === "aws" ? new CloudServices() : undefined;
+  if (cloud instanceof SupabaseServices) {
+    const url = new URL(requireEnv("DATABASE_URL"));
+    if (url.search || process.env.DB_SSL!=="true") throw new Error("Use DB_SSL=true and a database URL without query parameters.");
+    await cloud.ready();
+  }
   if (cloud) {
     requireEnv("DATABASE_URL");
     const publicOrigin = new URL(
       process.env.API_PUBLIC_URL ?? requireEnv("WEB_ORIGIN"),
     );
     if (publicOrigin.protocol !== "https:")
-      throw new Error("AWS viewer origin must use HTTPS.");
+      throw new Error("Cloud viewer origin must use HTTPS.");
   }
   const repository = process.env.DATABASE_URL
-    ? new PostgresRepository(process.env.DATABASE_URL)
+    ? new PostgresRepository(process.env.DATABASE_URL, mode === "supabase")
     : undefined;
   if (repository) {
     if (cloud)
-      await repository.pool.query("SELECT id FROM cloudvault_lock WHERE id=1");
+      await repository.pool.query(mode==="supabase" ? "SELECT id FROM cloudvault.cloudvault_lock WHERE id=1" : "SELECT id FROM cloudvault_lock WHERE id=1");
     else await repository.migrate();
   }
   const root = resolve(options.dataDir ?? process.env.DATA_DIR ?? ".data");
@@ -245,6 +251,7 @@ export async function createApp(
     { release: () => void; client?: PoolClient; baseline?: string }
   >();
   app.addHook("onRequest", async (req) => {
+    if (req.routeOptions.url === "/*" || req.routeOptions.url === "/health/live") return;
     const previous = mutex;
     let release!: () => void;
     mutex = new Promise<void>((r) => {
@@ -285,10 +292,24 @@ export async function createApp(
   });
   app.addHook("preHandler", async (req) => {
     if (!cloud || !req.headers.authorization) return;
+    if (req.routeOptions.url === "/*" || req.routeOptions.url === "/health/live") return;
     try {
       const token = req.headers.authorization.replace(/^Bearer /, "");
       if (state.processed.includes("revoked:" + hash(token)))
         fail(401, "Session revoked.");
+      if (cloud instanceof SupabaseServices) {
+        const {id,email,name,admin}=await cloud.identity(token);
+        let person=state.users.find(p=>p.id===id);
+        if (!person) {
+          person={id,email,name,role:"user",status:"active",verified:true,notificationsEnabled:true,createdAt:now()};
+          state.users.push(person);
+        }
+        if(person.status!=="active" || person.email.toLowerCase()!==email.toLowerCase()) fail(403,"Account unavailable.");
+        person.role=admin?"admin":"user";
+        sessions.set(token,person);
+        sessionExpiry.set(token,Date.now()+60000);
+        return;
+      }
       const claims = await cloud.verifier.verify(token);
       const profile = await cloud.profile(token);
       let person = state.users.find((p) => p.id === claims.sub);
@@ -409,9 +430,9 @@ export async function createApp(
     if (!cloud) await stat(root);
     return {
       status: "ok",
-      storage: cloud ? "S3 configured" : "local filesystem",
+      storage: mode==="supabase" ? "Supabase Storage" : cloud ? "S3 configured" : "local filesystem",
       metadata: repository ? "PostgreSQL" : "local journal",
-      awsConnected: !!cloud,
+      awsConnected: mode==="aws",
     };
   });
   app.post("/api/v1/auth/logout", async (req) => {
@@ -438,9 +459,12 @@ export async function createApp(
       files: state.files.filter((f) => f.ownerId === person.id).map(visible),
     };
   });
-  app.get("/api/v1/folders", async (req) => ({
-    folders: state.folders.filter((f) => f.ownerId === user(req).id),
-  }));
+  app.get("/api/v1/folders", async (req) => {
+    const actor = user(req);
+    return {
+    folders: state.folders.filter((f) => f.ownerId === actor.id),
+    };
+  });
   app.post("/api/v1/folders", async (req) => {
     const person = user(req);
     const input = z
@@ -481,7 +505,7 @@ export async function createApp(
     if (used(person.id) + reserved(person.id) + input.bytes > QUOTA)
       fail(
         413,
-        "Local storage quota exceeded (250 MB, including versions and trash).",
+        "Storage quota exceeded (250 MB, including versions and trash).",
       );
     const upload: Upload = {
       id: id(),
@@ -497,7 +521,7 @@ export async function createApp(
     };
     uploads.set(upload.id, upload);
     await save();
-    if (cloud) {
+    if (cloud instanceof CloudServices) {
       upload.cloudKey = `users/${person.id}/files/${input.fileId ?? upload.id}/${upload.id}`;
       return {
         uploadId: upload.id,
@@ -516,7 +540,7 @@ export async function createApp(
     }
     return {
       uploadId: upload.id,
-      uploadUrl: `${req.protocol}://${req.host}/api/v1/uploads/${upload.id}/content?token=${upload.token}`,
+      uploadUrl: `${cloud ? new URL(process.env.API_PUBLIC_URL ?? process.env.WEB_ORIGIN!).origin : req.protocol+"://"+req.host}/api/v1/uploads/${upload.id}/content?token=${upload.token}`,
       maxBytes: MAX_BYTES,
     };
   });
@@ -532,7 +556,7 @@ export async function createApp(
       Params: { id: string };
       Querystring: { token?: string };
     }>("/api/v1/uploads/:id/content", async (req, reply) => {
-      if (cloud) fail(404, "Upload directly to the signed S3 URL.");
+      if (cloud instanceof CloudServices) fail(404, "Upload directly to the signed S3 URL.");
       const upload = uploads.get(req.params.id);
       if (
         !upload ||
@@ -564,6 +588,10 @@ export async function createApp(
         checksum: createHash("sha256").update(body).digest("hex"),
       };
       try {
+        if (cloud instanceof SupabaseServices) {
+          upload.version=await cloud.put(upload.userId,version,body);
+          return reply.code(204).send();
+        }
         await writeFile(join(root, "objects", version.id), body, {
           flag: "wx",
         });
@@ -585,7 +613,7 @@ export async function createApp(
       if (upload.completedId)
         return { file: visible(owned(upload.completedId, person, true)) };
       if (upload.expires < Date.now()) fail(410, "Upload session expired.");
-      if (cloud && upload.cloudKey && !upload.version)
+      if (cloud instanceof CloudServices && upload.cloudKey && !upload.version)
         upload.version = await cloud.verifyObject(
           upload.cloudKey,
           upload.bytes,
@@ -688,7 +716,7 @@ export async function createApp(
           file.name,
         );
         await save();
-        if (cloud && action === "download")
+        if (cloud instanceof CloudServices && action === "download")
           return {
             url: await cloud.documentUrl(
               file.versions.find((v) => v.id === file.currentVersionId)!,
@@ -750,7 +778,7 @@ export async function createApp(
         .header("Cache-Control", "no-store")
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (cloud && cap.mode === "download")
+      if (cloud instanceof CloudServices && cap.mode === "download")
         return reply.redirect(
           await cloud.documentUrl(version, file.name, "download"),
         );
@@ -800,7 +828,7 @@ export async function createApp(
           : `${req.protocol}://${req.host}`;
         const canDownload = !permission || permission.permission === "download";
         const downloadUrl = canDownload
-          ? cloud
+          ? cloud instanceof CloudServices
             ? await cloud.documentUrl(version, file.name, "download")
             : makeAccess(
                 file,
@@ -853,7 +881,7 @@ export async function createApp(
         fail(413, "Storage quota exceeded.");
       let version: Version;
       if (cloud) {
-        version = await cloud.restore(original, original.objectKey!);
+        version = await cloud.restore(original, cloud instanceof SupabaseServices ? person.id : original.objectKey!);
       } else {
         const bytes = await readFile(join(root, "objects", original.id));
         version = { ...original, id: id(), createdAt: now() };
@@ -869,16 +897,19 @@ export async function createApp(
       return { file: visible(file) };
     },
   );
-  app.get("/api/v1/shares", async (req) => ({
+  app.get("/api/v1/shares", async (req) => {
+    const actor = user(req);
+    return {
     shares: state.shares
-      .filter((s) => s.ownerId === user(req).id)
+      .filter((s) => s.ownerId === actor.id)
       .map(({ tokenHash, ...s }) => ({
         ...s,
         fileName:
           state.files.find((f) => f.id === s.fileId)?.name ??
           "Unavailable file",
       })),
-  }));
+    };
+  });
   app.post<{ Params: { id: string } }>(
     "/api/v1/files/:id/shares",
     async (req) => {
@@ -926,7 +957,7 @@ export async function createApp(
     if (!share) fail(404, "Share is unavailable or expired.");
     const file = state.files.find((f) => f.id === share.fileId && !f.deletedAt);
     if (!file) fail(404, "File is unavailable.");
-    if (cloud)
+    if (cloud instanceof CloudServices)
       return {
         name: file.name,
         url: await cloud.documentUrl(
@@ -946,11 +977,14 @@ export async function createApp(
       ),
     };
   });
-  app.get("/api/v1/activity", async (req) => ({
+  app.get("/api/v1/activity", async (req) => {
+    const actor = user(req);
+    return {
     activity: state.activity
-      .filter((a) => a.userId === user(req).id)
+      .filter((a) => a.userId === actor.id)
       .slice(0, 100),
-  }));
+    };
+  });
   app.get("/api/v1/admin/overview", async (req) => {
     if (user(req).role !== "admin") fail(403, "Administrator access required.");
     return {
@@ -995,7 +1029,7 @@ export async function createApp(
         userId,
       ),
   });
-  registerStorageEvents(app, { state: () => state, save, event });
+  if (mode!=="supabase") registerStorageEvents(app, { state: () => state, save, event });
   app.addHook("onClose", async () => {
     await writeQueue;
     await repository?.close();

@@ -92,7 +92,7 @@ export function AuthPortal({
     } catch (e) {
       setError(
         (e as Error).message === "Failed to fetch"
-          ? "The API is unavailable. Start the local backend and try again."
+          ? "The API is unavailable. Please try again shortly."
           : (e as Error).message,
       );
     } finally {
@@ -164,7 +164,7 @@ export function AuthPortal({
               {
                 icon: History,
                 title: "Keep your history",
-                text: "Save versions, restore deleted files, and recover local workspace backups.",
+                text: "Review previous versions, restore a draft, or recover files from the trash.",
               },
               {
                 icon: ShieldCheck,
@@ -173,8 +173,8 @@ export function AuthPortal({
               },
               {
                 icon: Cloud,
-                title: "AWS architecture",
-                text: "Prepared for Cognito, private S3, KMS, PostgreSQL/RDS and Fargate.",
+                title: "Private storage",
+                text: "Each document version has its own private storage object.",
               },
               {
                 icon: Users,
@@ -195,8 +195,8 @@ export function AuthPortal({
             <ShieldCheck size={20} />
             <span>
               {mock
-                ? "This review version uses mock credentials and local storage. Real AWS resources will be connected after review."
-                : "AWS integration mode. Availability depends on the configured backend and AWS resources."}
+                ? "This review version uses mock credentials and local storage."
+                : "Sign in with your verified email to open your private workspace."}
             </span>
           </div>
         </main>

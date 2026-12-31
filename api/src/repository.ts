@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS cv_versions_file ON cv_versions(file_id);
 `;
 export class PostgresRepository {
   readonly pool: Pool;
-  constructor(connectionString: string) {
+  constructor(connectionString: string, private isolated=false) {
     this.pool = new Pool({
       connectionString,
       max: 5,
@@ -53,6 +53,7 @@ export class PostgresRepository {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      if(this.isolated) await client.query("SET LOCAL search_path = cloudvault");
       await client.query(
         "SELECT id FROM cloudvault_lock WHERE id=1 FOR UPDATE",
       );

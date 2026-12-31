@@ -353,7 +353,7 @@ export function AdminPanel({
                     <p>
                       {mode === "local"
                         ? "Local snapshots include metadata and document versions."
-                        : "Use RDS/AWS Backup for deployed recovery."}
+                        : "Back up PostgreSQL metadata and private Storage objects separately."}
                     </p>
                   </div>
                   {mode === "local" && (
@@ -404,18 +404,18 @@ export function AdminPanel({
                     </div>
                   ))}
                 </div>
-                {!backups.length && (
+                {mode === "local" && !backups.length && (
                   <div className="empty">
                     <Archive size={30} />
                     <h3>No recovery snapshots yet.</h3>
                     <p>Create a backup to test the local recovery workflow.</p>
                   </div>
                 )}
-                <div className="info-footer">
+                {mode === "local" && <div className="info-footer">
                   Snapshots contain private documents and mock password hashes.
                   Keep downloaded backups private. Restore replaces current
                   metadata; later changes will be lost.
-                </div>
+                </div>}
               </section>
               <section className="panel maintenance">
                 <div>

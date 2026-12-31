@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: cloudvault-ks
+    runtime: node
+    plan: free
+    branch: feat/supabase-cloudvault
+    autoDeployTrigger: off
+    buildCommand: npm --prefix api ci --include=dev && npm --prefix api run build && cd web && npm ci --include=dev && NEXT_PUBLIC_API_URL='' NEXT_PUBLIC_AUTH_MODE=supabase node node_modules/next/dist/bin/next build --webpack
+    startCommand: npm --prefix api start
+    healthCheckPath: /health/ready
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: APP_MODE
+        value: supabase
+      - key: DB_SSL
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false

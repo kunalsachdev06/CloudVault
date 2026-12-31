@@ -1,5 +1,8 @@
 # CloudVault
 
+
+For the Supabase and Render deployment, follow [SUPABASE.md](SUPABASE.md). The AWS instructions below document the original deployment target.
+
 CloudVault is a cloud-native document workspace with separate user and administrator experiences. Users can upload, organise, preview, download, share, restore and manage document versions. The deployment target is a serverless AWS architecture using Lambda, S3, RDS PostgreSQL, Cognito, KMS, Secrets Manager, IAM, VPC and CloudWatch.
 
 ## Repository layout
