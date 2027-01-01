@@ -1,14 +1,10 @@
 import { createApp } from "./app.js";
-import staticPlugin from "@fastify/static";
-import { fileURLToPath } from "node:url";
+import { registerFrontend } from "./frontend.js";
 if (process.env.APP_MODE==="supabase" && !process.env.WEB_ORIGIN && process.env.RENDER_EXTERNAL_URL)
   process.env.WEB_ORIGIN=process.env.RENDER_EXTERNAL_URL;
 const app = await createApp();
 if (process.env.APP_MODE === "supabase") {
-  await app.register(staticPlugin, {
-    root: fileURLToPath(new URL("../../web/web-export/", import.meta.url)),
-    index: ["index.html"], dotfiles: "deny"
-  });
+  await registerFrontend(app);
 }
 await app.listen({
   port: Number(process.env.PORT ?? 4000),
