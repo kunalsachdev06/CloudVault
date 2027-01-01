@@ -15,7 +15,7 @@ Select the branch feat/supabase-cloudvault in Render and review render.yaml. Use
 - SUPABASE_URL — project API URL
 - SUPABASE_PUBLISHABLE_KEY — publishable key for isolated user auth clients
 - SUPABASE_SECRET_KEY — server-only Supabase secret key for Storage and Auth admin calls
-- DATABASE_URL — URL-encoded PostgreSQL session pooler URI on port 5432, without query options. Use the migration owner or a separate server role with the necessary private-schema access and RLS policies. TLS verification is required. If necessary supply the provider CA through a secret file and DB_CA_FILE.
+- DATABASE_URL — URL-encoded PostgreSQL session pooler URI on port 5432, without query options. Use the migration owner or a separate server role with the necessary private-schema access and RLS policies. TLS verification is required. Supabase mode uses the [Supabase Root 2021 CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) in api/certs for PostgreSQL only. For CA rotation, set DB_CA_FILE to the new root certificate path.
 
 Render supplies RENDER_EXTERNAL_URL. For another origin set WEB_ORIGIN explicitly to the HTTPS origin without a trailing slash. Keep NEXT_PUBLIC_API_URL empty during the web build. Do not use a backend-only build.
 

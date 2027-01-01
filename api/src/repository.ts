@@ -32,6 +32,8 @@ CREATE INDEX IF NOT EXISTS cv_versions_file ON cv_versions(file_id);
 export class PostgresRepository {
   readonly pool: Pool;
   constructor(connectionString: string, private isolated=false) {
+    const caFile = process.env.DB_CA_FILE ||
+      (isolated ? new URL("../certs/prod-ca-2021.crt", import.meta.url) : undefined);
     this.pool = new Pool({
       connectionString,
       max: 5,
@@ -39,8 +41,8 @@ export class PostgresRepository {
         process.env.DB_SSL === "true"
           ? {
               rejectUnauthorized: true,
-              ...(process.env.DB_CA_FILE
-                ? { ca: readFileSync(process.env.DB_CA_FILE, "utf8") }
+              ...(caFile
+                ? { ca: readFileSync(caFile, "utf8") }
                 : {}),
             }
           : undefined,
